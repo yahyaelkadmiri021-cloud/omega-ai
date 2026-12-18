@@ -1,0 +1,105 @@
+name: OMEGA AI free cloud smoke checks
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["viralyze-ai-app"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omega-ai-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Python and bridge smoke checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile project Python modules
+        run: python -m compileall -q bridge core windows-agent
+
+      - name: Validate registry and SQLite schema
+        run: |
+          python - <<'PY'
+          import json
+          import sqlite3
+          from pathlib import Path
+
+          registry = json.loads(Path("core/agent-registry.json").read_text(encoding="utf-8"))
+          assert isinstance(registry.get("agents"), list) and registry["agents"], "agent registry is empty"
+          connection = sqlite3.connect(":memory:")
+          connection.executescript(Path("core/memory-schema.sql").read_text(encoding="utf-8"))
+          tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          required = {"projects", "tasks", "decisions", "memory_entries", "tools", "errors", "activity_log"}
+          assert required <= tables, f"missing schema tables: {sorted(required - tables)}"
+          print(f"Registry OK: {len(registry['agents'])} agents")
+          print(f"SQLite schema OK: {len(tables)} tables")
+          PY
+
+      - name: Start the dependency-free bridge
+        run: |
+          HOST=127.0.0.1 PORT=8471 python bridge/omega_bridge.py > /tmp/omega-bridge.log 2>&1 &
+          echo $! > /tmp/omega-bridge.pid
+
+      - name: Verify dashboard and read-only API endpoints
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          base = "http://127.0.0.1:8471"
+          for attempt in range(30):
+              try:
+                  with urllib.request.urlopen(base + "/status", timeout=2) as response:
+                      status = json.load(response)
+                  break
+              except Exception:
+                  if attempt == 29:
+                      raise
+                  time.sleep(1)
+
+          assert "core" in status and "agents" in status, "status response is incomplete"
+          with urllib.request.urlopen(base + "/", timeout=5) as response:
+              page = response.read().decode("utf-8")
+              assert response.status == 200 and "OMEGA" in page, "dashboard did not load"
+
+          with urllib.request.urlopen(base + "/agents", timeout=5) as response:
+              agents = json.load(response)
+          assert agents.get("agents"), "agent registry endpoint is empty"
+
+          with urllib.request.urlopen(base + "/memory", timeout=5) as response:
+              memory = json.load(response)
+          assert "count" in memory, "memory endpoint is incomplete"
+
+          with urllib.request.urlopen(base + "/memory/search?q=OMEGA", timeout=5) as response:
+              search = json.load(response)
+          assert search.get("q") == "OMEGA" and "results" in search, "memory search endpoint is incomplete"
+
+          print("Dashboard OK")
+          print(f"Status API OK (supervisor_importable={status['core'].get('supervisor_importable')})")
+          print(f"Agents API OK ({len(agents['agents'])} agents)")
+          print(f"Memory API OK ({memory['count']} records)")
+          print(f"Memory search API OK ({search['count']} results)")
+          PY
+
+      - name: Stop the bridge
+        if: always()
+        run: |
+          if [ -f /tmp/omega-bridge.pid ]; then
+            kill "$(cat /tmp/omega-bridge.pid)" 2>/dev/null || true
+          fi
