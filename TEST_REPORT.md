@@ -169,3 +169,25 @@ Known inconsistency (not changed): the bridge `/status` still reports
 - [x] Operations logged (activity_log rows for seed + /run requests)
 - [ ] Approval system works (human gate untested end-to-end — needs key)
 - [ ] Projects survive restart (DB persists on disk; restart test not run)
+
+---
+
+## v0.1.3 — Memory complete + automated bridge tests (2027-01-02)
+
+Implemented (branch `feat/memory-complete-qa`):
+- `GET /memory/export` — full JSON export of all 7 memory tables with counts.
+- `POST /memory/add` {kind,title,body,source?} — validated kind, 201 + entry.
+- `POST /memory/update` {id,title?,body?} — 404 when absent.
+- `GET /tasks`, `GET /activity` — recent tasks / activity log for dashboard.
+- Memory writes honour optional `OMEGA_BRIDGE_TOKEN` (`X-Omega-Token` header).
+- `OMEGA_DB_PATH` env override (tests never touch `data/omega.db`).
+- Version inconsistency fixed: `/status` now reports `0.1.3` (was `0.1.0`).
+- Dashboard: memory search box + JSON export download + live tasks table +
+  activity log lines, with HTML escaping on rendered entries.
+- `tests/test_bridge.py`: 5 stdlib unittests (status/agents, add→search→
+  update→export, validation/404, tasks/activity logging, honest /run).
+
+Verified: `python3 -m unittest tests.test_bridge` → 5 tests OK (0.59s).
+Live smoke on temp DB: /status 0.1.3, /memory/export, /tasks, /activity OK.
+Supervisor not importable in this VM (Command Center absent here) — /run
+answers honestly; live agent execution still needs the free OpenRouter key.

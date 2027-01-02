@@ -16,11 +16,12 @@ Completed · Failed. Never mark Completed unless the output was verified.
 - [ ] Electron + React + TypeScript install — BLOCKED on disk quota (~54MB headroom; needs ~250MB)
 - [ ] n8n install — Waiting (needs Windows machine or quota + decision)
 - [ ] Desktop Commander install — Waiting (needs Windows machine)
-- [ ] OpenRouter free API key in `.env` — Waiting for approval (Yahya's tap)
+- [ ] ONE free API key (OpenRouter/Gemini/Groq) in env — Waiting (Yahya creates it; PROVIDERS.md)
+- [x] Free-provider layer + demo mode + live agent runner (v0.1.4, 2027-01-02, 15 tests OK)
 
 ## PHASE 3 — Desktop app + database (Running)
 - [x] Bridge `bridge/omega_bridge.py` (stdlib-only HTTP: /status, /agents, /run) — smoke-tested 2026-11-07 (all endpoints incl. new /memory/search + /memory?id= + /run dry-run; see TEST_REPORT.md)
-- [ ] Dashboard v0.1 `dashboard/index.html` (12 sections, AR RTL + EN toggle, live status)
+- [x] Dashboard `dashboard/index.html` (12 sections, AR RTL + EN toggle, live status; v0.1.5 run UI demo/live + provider panel + schedules UI)
 - [ ] Electron shell scaffold (`electron/main.js`, `electron/preload.js`, `package.json`)
 - [x] SQLite schema `core/memory-schema.sql` + seeded from muse_omega memory (`core/seed_memory.py`, 159 rows, 2026-11-07)
 - [ ] `git init` + first commit (local only) — STAGED 2026-11-07; commit blocked by EDQUOT flap on `.git/index` rewrite (retried 2×); retry after quota relief
@@ -36,24 +37,30 @@ Completed · Failed. Never mark Completed unless the output was verified.
 
 ## PHASE 6 — Memory (Completed 2026-11-07 — master-prompt Phase 5)
 - [x] Create SQLite DB from schema; import seed rows from muse_omega/MUSE_MEMORY — 159 rows (33 projects, 18 tasks, 8 decisions, 45 memory_entries, 51 tools, 3 errors); idempotent re-run verified
-- [x] Memory search via bridge endpoints (GET /memory/search?q=, GET /memory?id= — tested 2026-11-07); edit/export still pending
+- [x] Memory search via bridge endpoints (GET /memory/search?q=, GET /memory?id= — tested 2026-11-07)
+- [x] Memory add/update/export + /tasks + /activity endpoints (v0.1.3, 2027-01-02, tests/test_bridge.py 5 OK)
 
 ## PHASE 7 — MCP + Desktop Commander (Waiting)
-- [ ] MCP interface contract doc (`integrations/mcp-contract.md`)
+- [x] MCP interface contract doc (`integrations/mcp-contract.md`) + optional clients `core/integrations.py` (n8n webhook + Desktop Commander GREEN-only, mock-tested, v0.1.5)
 - [ ] Desktop Commander install + test — needs Windows machine
-- [ ] n8n workflow: first automation (needs Windows machine or Linux install)
+- [ ] n8n workflow: first automation (client ready v0.1.5; needs Yahya's self-hosted n8n + webhook URL)
 
-## PHASE 8 — Task execution + workflows (Planning)
+## PHASE 8 — Task execution + workflows (Running)
+- [x] Recurring agent schedules `core/scheduler.py` + bridge CRUD/run-due + dashboard UI + launcher tick (v0.1.5, tests OK)
+- [x] One-command launcher `run.py` / `start-omega.sh` / `start-omega.bat` (v0.1.5)
 - [ ] Map supervisor pipeline states to the 7 spec states
-- [ ] End-to-end dry run (no key → honest refusal; with key → full run)
+- [x] End-to-end demo run (no key → labelled DEMO execution; live → honest 503) 2027-01-02
+- [ ] End-to-end live run with a real free key (needs Yahya's key)
 
 ## PHASE 9 — Integrate MUSE / AWR / ORIGIN (Planning)
 - [x] MUSE factory mapped (read-only integration point)
 - [x] AWR mapped (read-only integration point)
 - [ ] ORIGIN — Waiting for approval (Yahya: where is it?)
 
-## PHASE 10 — Testing, monitoring, recovery (Pending)
-- [ ] QA checklist + smoke-test script
+## PHASE 10 — Testing, monitoring, recovery (Running)
+- [x] Automated bridge tests `tests/test_bridge.py` (5 unittests, temp DB, 2027-01-02)
+- [x] Automated scheduler/integration tests `tests/test_scheduler_integrations.py` (11 unittests, fake clock/transport, v0.1.5)
+- [ ] QA checklist + full smoke-test script
 - [ ] Error log + recovery runbook
 
 ## PHASE 11 — Package + launch Windows app (Blocked)

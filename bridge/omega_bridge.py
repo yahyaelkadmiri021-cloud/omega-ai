@@ -11,6 +11,12 @@ Endpoints:
   GET  /memory    SQLite memory DB count + latest entry
   GET  /memory/search?q=...[&limit=N]  LIKE search over memory_entries
   GET  /memory?id=N                     one memory entry by id (404 when absent)
+  GET  /memory/export                   full JSON export of all memory tables
+  POST /memory/add                      add entry {kind,title,body,source?}
+  POST /memory/update                   update entry {id,title?,body?}
+  GET  /tasks[?limit=N]                 recent tasks with project names
+  GET  /activity[?limit=N]              recent activity log rows
+  Memory writes honour OMEGA_BRIDGE_TOKEN (X-Omega-Token header) when set.
   POST /run       dry-run pipeline (Phase 4): real supervisor classification
                   (classify_task — deterministic keyword rules, no LLM, no
                   writes) + per-step status. Without an API key every
@@ -18,6 +24,13 @@ Endpoints:
                   and nothing is executed. With OPENROUTER_API_KEY present,
                   runs the supervisor for real (run_project) and returns its
                   state summary. Never fakes a run.
+  GET  /schedules                 recurring agent schedules
+  POST /schedules                 create {name,task,interval_min,agent?,mode?}
+  POST /schedules/toggle          {id,enabled}
+  POST /schedules/delete          {id}
+  POST /schedules/run-due         run due schedules now (demo default)
+  GET  /integrations              n8n + Desktop Commander status (no secrets)
+  POST /integrations/n8n/event    send {event,data} to configured n8n webhook
   GET  /windows/status     Windows agent health (Phase 7; needs the agent
                   token in the bridge process env, else "not-configured").
   GET  /windows/screenshot Windows desktop PNG (Phase 7; same token rule).
@@ -45,12 +58,31 @@ from urllib.parse import parse_qs, urlsplit
 
 import windows_client
 
+_CORE_DIR = str(Path(__file__).resolve().parent.parent / "core")
+sys.path.insert(0, _CORE_DIR)
+try:
+    import agent_runner
+    import integrations
+    import llm_provider
+    import scheduler
+    PROVIDER_LAYER = True
+except Exception:  # noqa: BLE001
+    PROVIDER_LAYER = False
+# Our core/ dir would shadow the Command Center's `core` package below;
+# provider modules are already imported, so drop it from sys.path.
+if _CORE_DIR in sys.path:
+    sys.path.remove(_CORE_DIR)
+
 ROOT = Path(__file__).resolve().parent.parent
 CC = Path.home() / "workspace" / "YAHYA_AI_COMMAND_CENTER"
 DASHBOARD = ROOT / "dashboard" / "index.html"
 REGISTRY = ROOT / "core" / "agent-registry.json"
 SCHEMA = ROOT / "core" / "memory-schema.sql"
-DB_PATH = ROOT / "data" / "omega.db"
+DB_PATH = Path(os.environ.get("OMEGA_DB_PATH", ROOT / "data" / "omega.db"))
+VERSION = "0.1.5"
+# Optional shared token: when OMEGA_BRIDGE_TOKEN is set, memory writes
+# require header X-Omega-Token. Unset = localhost-only default behaviour.
+BRIDGE_TOKEN = os.environ.get("OMEGA_BRIDGE_TOKEN", "")
 # Local default: 127.0.0.1:8471. Hosting (Render) sets PORT itself and
 # requires 0.0.0.0 — honour HOST/PORT env vars; defaults keep local intact.
 HOST = os.environ.get("HOST", "127.0.0.1")
@@ -126,6 +158,73 @@ def memory_get(entry_id: int) -> dict | None:
     return dict(zip(("id", "kind", "title", "body", "source", "created_at"), row))
 
 
+
+MEMORY_KINDS = ("instruction", "project", "decision", "tool", "error", "research", "finding")
+EXPORT_TABLES = ("projects", "tasks", "decisions", "memory_entries", "tools", "errors", "activity_log")
+
+
+def memory_export() -> dict:
+    """Full JSON export of every memory table (backup / migration)."""
+    conn = ensure_db()
+    conn.row_factory = sqlite3.Row
+    out = {"version": VERSION, "tables": {}, "counts": {}}
+    for table in EXPORT_TABLES:
+        rows = [dict(r) for r in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
+        out["tables"][table] = rows
+        out["counts"][table] = len(rows)
+    conn.close()
+    return out
+
+
+def memory_add(kind: str, title: str, body: str, source: str | None = None) -> dict:
+    conn = ensure_db()
+    cur = conn.execute(
+        "INSERT INTO memory_entries (kind, title, body, source) VALUES (?, ?, ?, ?)",
+        (kind, title, body, source))
+    entry_id = cur.lastrowid
+    conn.execute("INSERT INTO activity_log (actor, action, detail) VALUES (?, ?, ?)",
+                 ("bridge", "memory-add", f"id={entry_id} kind={kind} title={title[:120]}"))
+    conn.commit()
+    conn.close()
+    return memory_get(entry_id)
+
+
+def memory_update(entry_id: int, title: str | None, body: str | None) -> dict | None:
+    if memory_get(entry_id) is None:
+        return None
+    conn = ensure_db()
+    if title is not None:
+        conn.execute("UPDATE memory_entries SET title = ? WHERE id = ?", (title, entry_id))
+    if body is not None:
+        conn.execute("UPDATE memory_entries SET body = ? WHERE id = ?", (body, entry_id))
+    conn.execute("INSERT INTO activity_log (actor, action, detail) VALUES (?, ?, ?)",
+                 ("bridge", "memory-update", f"id={entry_id}"))
+    conn.commit()
+    conn.close()
+    return memory_get(entry_id)
+
+
+def list_tasks(limit: int = 50) -> list[dict]:
+    conn = ensure_db()
+    conn.row_factory = sqlite3.Row
+    rows = [dict(r) for r in conn.execute(
+        "SELECT t.id, t.project_id, p.name AS project, t.agent_id, t.title, t.status, "
+        "t.created_at, t.updated_at FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+        "ORDER BY t.id DESC LIMIT ?", (limit,))]
+    conn.close()
+    return rows
+
+
+def list_activity(limit: int = 50) -> list[dict]:
+    conn = ensure_db()
+    conn.row_factory = sqlite3.Row
+    rows = [dict(r) for r in conn.execute(
+        "SELECT id, actor, action, detail, at FROM activity_log ORDER BY id DESC LIMIT ?",
+        (limit,))]
+    conn.close()
+    return rows
+
+
 def record_run(task: str, chosen_agent: str) -> int | None:
     """Persist a bridge /run request in OUR memory DB (never in the CC).
 
@@ -181,6 +280,8 @@ def disk_free_gb() -> float | None:
 
 
 def llm_key_present() -> bool:
+    if PROVIDER_LAYER and llm_provider.select_name():
+        return True
     if os.environ.get("OPENROUTER_API_KEY"):
         return True
     env = CC / ".env"
@@ -228,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/status":
             n, _ = memory_count()
             self._json(200, {
-                "version": "0.1.0",
+                "version": VERSION,
                 "core": {
                     "path": str(CC),
                     "supervisor_importable": SUPERVISOR_IMPORTABLE,
@@ -237,12 +338,39 @@ class Handler(BaseHTTPRequestHandler):
                     "projects": cc_projects(),
                     "disk_free_gb": disk_free_gb(),
                     "llm_key_present": llm_key_present(),
+                    "providers": (llm_provider.status()
+                                  if PROVIDER_LAYER else None),
                 },
                 "agents": load_registry().get("agents", []),
             })
             return
+        if path == "/providers":
+            if not PROVIDER_LAYER:
+                self._json(500, {"error": "provider-layer-unavailable"})
+                return
+            self._json(200, llm_provider.status())
+            return
         if path == "/agents":
             self._json(200, load_registry())
+            return
+        if path == "/memory/export":
+            self._json(200, memory_export())
+            return
+        if path == "/tasks":
+            try:
+                limit = int(qs.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            tasks = list_tasks(max(1, min(limit, 200)))
+            self._json(200, {"count": len(tasks), "tasks": tasks})
+            return
+        if path == "/activity":
+            try:
+                limit = int(qs.get("limit", ["50"])[0])
+            except ValueError:
+                limit = 50
+            rows = list_activity(max(1, min(limit, 200)))
+            self._json(200, {"count": len(rows), "activity": rows})
             return
         if path == "/memory/search":
             q = (qs.get("q", [""])[0] or "").strip()
@@ -276,6 +404,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             n, latest = memory_count()
             self._json(200, {"db_path": str(DB_PATH), "count": n, "latest": latest})
+            return
+        if path == "/schedules":
+            rows = scheduler.list_schedules(DB_PATH) if PROVIDER_LAYER else []
+            self._json(200, {"count": len(rows), "schedules": rows})
+            return
+        if path == "/integrations":
+            if not PROVIDER_LAYER:
+                self._json(500, {"error": "provider-layer-unavailable"})
+                return
+            self._json(200, integrations.status())
             return
         if path == "/windows/status":
             code, raw = windows_client.windows_call("GET", "/status")
@@ -330,6 +468,92 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid-json",
                              "message": "POST needs a JSON body."})
             return
+        if path in ("/memory/add", "/memory/update"):
+            if BRIDGE_TOKEN and self.headers.get("X-Omega-Token") != BRIDGE_TOKEN:
+                self._json(401, {"error": "unauthorized",
+                                 "message": "X-Omega-Token header required for memory writes."})
+                return
+            if not isinstance(payload, dict):
+                self._json(400, {"error": "invalid-payload"})
+                return
+            if path == "/memory/add":
+                kind = (payload.get("kind") or "").strip()
+                title = (payload.get("title") or "").strip()
+                body = (payload.get("body") or "").strip()
+                if kind not in MEMORY_KINDS or not title or not body:
+                    self._json(400, {"error": "invalid-memory-entry",
+                                     "message": f"kind must be one of {MEMORY_KINDS}; title and body required."})
+                    return
+                self._json(201, memory_add(kind, title, body, payload.get("source")))
+                return
+            try:
+                entry_id = int(payload.get("id"))
+            except (TypeError, ValueError):
+                self._json(400, {"error": "invalid-id", "message": "id must be an integer."})
+                return
+            title = payload.get("title")
+            body = payload.get("body")
+            if title is None and body is None:
+                self._json(400, {"error": "nothing-to-update",
+                                 "message": "Provide title and/or body."})
+                return
+            updated = memory_update(entry_id,
+                                    title.strip() if isinstance(title, str) else None,
+                                    body.strip() if isinstance(body, str) else None)
+            if updated is None:
+                self._json(404, {"error": "not-found",
+                                 "message": f"No memory entry with id {entry_id}."})
+                return
+            self._json(200, updated)
+            return
+        if path.startswith("/schedules") or path == "/integrations/n8n/event":
+            if not PROVIDER_LAYER:
+                self._json(500, {"error": "provider-layer-unavailable"})
+                return
+            if BRIDGE_TOKEN and self.headers.get("X-Omega-Token") != BRIDGE_TOKEN:
+                self._json(401, {"error": "unauthorized",
+                                 "message": "X-Omega-Token header required."})
+                return
+            if not isinstance(payload, dict):
+                self._json(400, {"error": "invalid-payload"})
+                return
+            try:
+                if path == "/schedules":
+                    row = scheduler.create_schedule(
+                        payload.get("name", ""), payload.get("task", ""),
+                        payload.get("interval_min", 0),
+                        agent_id=payload.get("agent") or None,
+                        mode=(payload.get("mode") or "demo").lower(),
+                        db_path=DB_PATH)
+                    self._json(201, row)
+                elif path == "/schedules/toggle":
+                    row = scheduler.set_enabled(int(payload["id"]),
+                                                bool(payload.get("enabled")),
+                                                db_path=DB_PATH)
+                    self._json(200 if row else 404,
+                               row or {"error": "not-found"})
+                elif path == "/schedules/delete":
+                    ok = scheduler.delete_schedule(int(payload["id"]),
+                                                   db_path=DB_PATH)
+                    self._json(200 if ok else 404,
+                               {"deleted": ok} if ok else {"error": "not-found"})
+                elif path == "/schedules/run-due":
+                    self._json(200, {"ran": scheduler.run_due(db_path=DB_PATH)})
+                elif path == "/integrations/n8n/event":
+                    event = (payload.get("event") or "").strip()
+                    if not event:
+                        self._json(400, {"error": "missing-event"})
+                        return
+                    self._json(200, integrations.n8n_send_event(
+                        event, payload.get("data") or {}))
+                else:
+                    self._json(404, {"error": "not found"})
+            except integrations.IntegrationError as e:
+                self._json(503, {"error": "integration-not-configured",
+                                 "detail": str(e), "delivered": False})
+            except (ValueError, KeyError, TypeError) as e:
+                self._json(400, {"error": "invalid-schedule", "detail": str(e)})
+            return
         if path == "/windows/task":
             if not isinstance(payload, dict) or not isinstance(payload.get("steps"), list):
                 self._json(400, {"error": "invalid-task",
@@ -355,6 +579,28 @@ class Handler(BaseHTTPRequestHandler):
         if not task:
             self._json(400, {"error": "missing-task",
                              "message": "POST /run needs {\"task\": \"...\"}."})
+            return
+        run_mode = (payload.get("mode") or "").strip().lower() if isinstance(payload, dict) else ""
+        if run_mode in ("demo", "live"):
+            # Free-provider layer: demo runs at $0 with no key; live needs
+            # a free OPENROUTER/GEMINI/GROQ key in the environment.
+            if not PROVIDER_LAYER:
+                self._json(500, {"error": "provider-layer-unavailable"})
+                return
+            try:
+                result = agent_runner.run_agent(
+                    task, agent_id=payload.get("agent") or None, mode=run_mode)
+            except llm_provider.ProviderError as e:
+                self._json(503, {"error": "provider-not-configured",
+                                 "detail": str(e), "executed": False,
+                                 "providers": llm_provider.status()})
+                return
+            except ValueError as e:
+                self._json(400, {"error": "invalid-run", "detail": str(e)})
+                return
+            result["task_id"] = record_run(task, result["agent"])
+            result["llm_key_present"] = llm_key_present()
+            self._json(200, result)
             return
         if not SUPERVISOR_IMPORTABLE:
             self._json(500, {"error": "supervisor-not-importable",
