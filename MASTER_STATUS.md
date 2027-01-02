@@ -4,7 +4,7 @@ Project: OMEGA AI — Autonomous AI Agent Operating System (Windows 10 desktop)
 Owner: Yahya Elkadmiri
 Created: 2026-11-07 (master prompt received 08:41 +01)
 Home: `~/workspace/omega-ai/` — **separate folder on purpose; never touches `~/workspace/omega/`**
-Status: PHASE 1 (audit) DONE · PHASE 2–3 (scaffold + runnable core) IN PROGRESS
+Status: v0.1.5 — dashboard run UI (demo/live) + provider panel + recurring agent schedules + optional n8n/Desktop Commander clients (mock-tested) + one-command launcher; live run needs ONE free key from Yahya + Windows check
 Cost so far: $0
 
 ## 1. TECHNICAL AUDIT — 2026-11-07 (verified by direct inspection, nothing assumed)
@@ -150,3 +150,49 @@ Cost so far: $0
   timed out (nothing uploaded). Honest scope: scaffold + deploy-prep only,
   smoke-tested locally; no .exe, no Windows test yet. Live deploy waits on:
   GitHub repo upload + free Render account.
+
+- 2027-01-02 — **v0.1.3 memory-complete + QA:** /memory/export, /memory/add, /memory/update, /tasks, /activity; optional OMEGA_BRIDGE_TOKEN for writes; dashboard memory search + export + live tasks/activity; tests/test_bridge.py 5 unittests OK; /status version fixed to 0.1.3. Remaining: OpenRouter free key (Yahya), Windows toolchain check, live deploy approval, Electron packaging.
+
+## Changelog v0.1.4 (2027-01-02)
+- `core/llm_provider.py`: OpenRouter (`:free` default) / Gemini / Groq free
+  tiers, keys from env only, model overrides via OMEGA_MODEL_*, status never
+  leaks keys; DemoProvider = deterministic $0 stand-in, output labelled DEMO.
+- `core/agent_runner.py`: runs any of the 8 registered agents live through
+  the provider layer (keyword routing, permission ceiling in prompt, no
+  self-execution of YELLOW/RED actions).
+- Bridge: `GET /providers`, `POST /run {"mode":"demo"|"live","agent":...}`;
+  live without a key = honest 503. Old supervisor dry-run path unchanged.
+- Windows prep: `start-omega.bat` (bridge launcher + provider detection),
+  `.env.example`, `PROVIDERS.md` (Arabic free-key steps; key stays Yahya's).
+- Tests: 15 unittest OK (9 provider/runner + 6 bridge), live smoke of
+  /providers + demo run + honest live-503 on a temp DB.
+- Still Yahya-only: one free API key, Windows machine check, GitHub repo
+  selection for the Muse app (push/PR blocked 403 until then).
+
+## Changelog v0.1.5 (2027-01-02)
+- Dashboard: chat tab now really runs agents — mode select (demo/live),
+  agent select (auto-routing default), live output, provider panel with
+  per-provider key status (no secrets). Automations tab: schedule list +
+  add + run-due. Integrations tab reads live /integrations status.
+- `core/scheduler.py`: recurring agent schedules in the memory DB
+  (additive `schedules` table), CRUD + toggle/delete, due-run with
+  injected clock/runner, failures recorded, missed intervals collapse.
+  Demo default — a schedule spends free quota only if set live.
+- `core/integrations.py`: optional n8n webhook events
+  (OMEGA_N8N_WEBHOOK_URL/TOKEN) and Desktop Commander MCP client
+  (OMEGA_DC_MCP_URL) with GREEN-only tools; RED tools refused in code
+  before any network. Both off + honest 503 until Yahya configures
+  them; documented in integrations/INTEGRATIONS.md, mock-tested.
+- Bridge: GET/POST /schedules (+toggle/delete/run-due),
+  GET /integrations, POST /integrations/n8n/event; writes honour
+  OMEGA_BRIDGE_TOKEN. Fixed core/ sys.path shadowing of the Command
+  Center `core` package (CC itself is absent on this VM clone, so
+  supervisor_importable=false here is an environment fact, not a break).
+- One-command start: `python3 run.py` (bridge + dashboard + 60s
+  scheduler tick), `start-omega.sh`, Windows `start-omega.bat`.
+- Tests: 26 unittest OK (bridge + providers + scheduler/integrations);
+  test_project_manager needs the Command Center venv, absent here.
+  Live smoke on temp DB: /status v0.1.5, /integrations off-honest,
+  schedule create/list, run-due empty, n8n event honest 503, demo /run OK.
+- Still Yahya-only: GitHub repo selection (push/PR 403), one free API
+  key, Windows check, optional n8n/DC setup on his machine.

@@ -23,7 +23,7 @@
   .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; }
   .ok { background:#052e22; color:var(--ok); } .warn { background:#3a2a05; color:var(--warn); } .bad { background:#3a0d0d; color:var(--bad); }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
-  input, textarea { width:100%; background:var(--panel2); color:var(--text); border:1px solid #26314d; border-radius:8px; padding:10px; }
+  input, textarea, select { width:100%; background:var(--panel2); color:var(--text); border:1px solid #26314d; border-radius:8px; padding:10px; }
   button.primary { background:var(--accent); color:#04121d; border:0; border-radius:8px; padding:10px 16px; cursor:pointer; font-weight:700; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   td, th { padding:8px; border-bottom:1px solid #1f2a44; text-align:right; }
@@ -46,9 +46,15 @@
 
   <section id="sec-chat"><div class="card"><h2 data-i18n="chat">محادثة الذكاء الاصطناعي</h2>
     <textarea id="objective" rows="3" placeholder="اكتب هدفك… مثال: ابحث عن مشروع مربح على الإنترنت، وابنِ له موقعًا"></textarea>
+    <p><label class="muted">الوضع</label>
+    <select id="run-mode"><option value="demo">تجريبي DEMO — مجاني بلا مفتاح</option><option value="live">حي LIVE — يحتاج مفتاحاً مجانياً</option></select>
+    <label class="muted">الوكيل</label>
+    <select id="run-agent"><option value="">تلقائي حسب المهمة</option></select></p>
     <p><button class="primary" id="run-btn" data-i18n="start">ابدأ المشروع</button>
     <span id="run-msg" class="muted"></span></p>
-    <div class="muted" data-i18n="chatnote">التنفيذ الكامل يحتاج مفتاح OpenRouter المجاني في ملف .env (خطوتك أنت). بدون مفتاح، النظام يرفض بصراحة ولا يزيّف أي تنفيذ.</div></div></section>
+    <div id="run-output" class="muted" style="white-space:pre-wrap"></div>
+    <div class="muted" data-i18n="chatnote">الوضع التجريبي يعمل فوراً بلا مفتاح وناتجه موسوم DEMO. الوضع الحي يحتاج مفتاحاً مجانياً واحداً (OpenRouter/Gemini/Groq) في البيئة — بدونه يرفض النظام بصراحة ولا يزيّف أي تنفيذ.</div></div>
+    <div class="card"><h2>المزوّدون</h2><div id="providers-body" class="muted">…</div></div></section>
 
   <section id="sec-agents"><div class="card"><h2 data-i18n="agents">فريق الوكلاء</h2><div id="agents-body" class="grid">…</div></div></section>
 
@@ -62,9 +68,22 @@
 
   <section id="sec-research"><div class="card"><h2 data-i18n="research">مركز البحث</h2><div class="muted">محرك البحث في OMEGA يقرأ من قاعدة فرص الدخل وبحوث السوق الموجودة في <code>~/workspace/omega/</code> — نتائج موثّقة من المصدر الأصلي فقط.</div></div></section>
 
-  <section id="sec-memory"><div class="card"><h2 data-i18n="memory">الذاكرة</h2><div id="memory-body" class="muted">…</div></div></section>
+  <section id="sec-memory"><div class="card"><h2 data-i18n="memory">الذاكرة</h2><div id="memory-body" class="muted">…</div>
+<div style="margin-top:10px"><input id="memory-q" placeholder="ابحث في الذاكرة…" style="padding:8px;border-radius:8px;border:1px solid #444;background:#111;color:#eee;min-width:220px">
+<button id="memory-search-btn">بحث</button>
+<button id="memory-export-btn">تصدير JSON</button></div>
+<div id="memory-results" class="muted" style="margin-top:8px"></div></div></section>
 
-  <section id="sec-automations"><div class="card"><h2 data-i18n="automations">الأتمتة</h2><div class="muted">n8n غير مثبّت بعد — يأتي في المرحلة 7 على جهاز ويندوز. حاليًا: الجدولة تتم عبر مهام cron الموجودة.</div></div></section>
+  <section id="sec-automations"><div class="card"><h2 data-i18n="automations">الأتمتة — مهام دورية للوكلاء</h2>
+    <div id="schedules-body" class="muted">…</div>
+    <p><input id="sched-name" placeholder="اسم الجدولة — مثال: مسح فرص يومي"></p>
+    <p><input id="sched-task" placeholder="المهمة التي ينفذها الوكيل"></p>
+    <p><label class="muted">كل (دقائق)</label> <input id="sched-interval" type="number" value="1440" min="5" style="width:120px">
+    <label class="muted">الوضع</label> <select id="sched-mode"><option value="demo">تجريبي</option><option value="live">حي</option></select></p>
+    <p><button class="primary" id="sched-add">أضف جدولة</button>
+    <button class="primary" id="sched-run-due">شغّل المستحق الآن</button>
+    <span id="sched-msg" class="muted"></span></p>
+    <div class="muted">الجدولة التجريبية لا تستهلك أي حصة. الحيّة تستهلك من حصتك المجانية عند كل تشغيل.</div></div></section>
 
   <section id="sec-integrations"><div class="card"><h2 data-i18n="integrations">التكاملات</h2><div id="integrations-body" class="muted">…</div></div></section>
 
@@ -78,6 +97,7 @@
 </main>
 <script>
 const SECTIONS = [["overview","نظرة عامة","Overview"],["chat","محادثة الذكاء الاصطناعي","AI Chat"],["agents","فريق الوكلاء","Agent Team"],["tasks","المهام","Tasks"],["projects","المشاريع","Projects"],["computer","التحكم في الحاسوب","Computer Control"],["research","مركز البحث","Research Center"],["memory","الذاكرة","Memory"],["automations","الأتمتة","Automations"],["integrations","التكاملات","Integrations"],["logs","السجلات","Logs"],["settings","الإعدادات","Settings"]];
+window.esc = t => String(t ?? '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));
 const nav = document.getElementById('nav');
 SECTIONS.forEach(([id, ar, en], i) => {
   const b = document.createElement('button');
@@ -130,10 +150,29 @@ async function refresh() {
       '<div class="card"><h2>' + a.name_ar + ' <span class="muted">(' + a.name + ')</span></h2><p class="muted">' + a.role + '</p><span class="pill ' + (a.status === 'exists' ? 'ok' : a.status === 'missing' ? 'bad' : 'warn') + '">' + a.status + '</span></div>').join('');
     document.getElementById('projects-body').textContent = st.core.projects.length
       ? st.core.projects.map(p => p.name).join(' · ') : 'لا مشاريع بعد في مركز القيادة.';
+    const prov = st.core.providers;
+    document.getElementById('providers-body').innerHTML = prov
+      ? '<table>' + Object.entries(prov.providers || prov).filter(([k,v]) => v && typeof v === 'object').map(([k,v]) =>
+          '<tr><td>' + window.esc(k) + '</td><td>' + window.esc(v.model || '') + '</td><td>' +
+          (v.configured ? '<span class="pill ok">مفتاح موجود</span>' : '<span class="pill warn">بلا مفتاح</span>') + '</td></tr>').join('') + '</table>'
+      : 'طبقة المزوّدين غير متاحة.';
+    const sel = document.getElementById('run-agent');
+    if (sel.options.length === 1) st.agents.forEach(a => {
+      const o = document.createElement('option'); o.value = a.id; o.textContent = a.name_ar + ' (' + a.name + ')'; sel.appendChild(o); });
+    const integ = await api('/integrations');
     document.getElementById('integrations-body').innerHTML =
-      '<table><tr><td>OMEGA (بحث الدخل)</td><td>مقروء ✓</td></tr><tr><td>MUSE factory</td><td>مقروء ✓</td></tr><tr><td>AWR / Digital Studio</td><td>مقروء ✓</td></tr><tr><td>ORIGIN</td><td><span class="pill bad">غير موجود</span></td></tr><tr><td>Desktop Commander</td><td><span class="pill warn">المرحلة 7 — ويندوز</span></td></tr><tr><td>n8n</td><td><span class="pill warn">المرحلة 7 — ويندوز</span></td></tr></table>';
+      '<table><tr><td>OMEGA (بحث الدخل)</td><td>مقروء ✓</td></tr><tr><td>MUSE factory</td><td>مقروء ✓</td></tr><tr><td>AWR / Digital Studio</td><td>مقروء ✓</td></tr><tr><td>ORIGIN</td><td><span class="pill bad">غير موجود</span></td></tr>' +
+      '<tr><td>Desktop Commander</td><td>' + (integ && integ.desktop_commander.configured ? '<span class="pill ok">مُهيّأ</span>' : '<span class="pill warn">غير مُهيّأ — ويندوز</span>') + '</td></tr>' +
+      '<tr><td>n8n</td><td>' + (integ && integ.n8n.configured ? '<span class="pill ok">مُهيّأ</span>' : '<span class="pill warn">غير مُهيّأ</span>') + '</td></tr></table>';
+    refreshSchedules();
     const mem = await api('/memory');
     if (mem) document.getElementById('memory-body').textContent = 'قاعدة SQLite: ' + mem.db_path + ' · ' + mem.count + ' سجل · آخر تحديث: ' + (mem.latest || '—');
+    const tk = await api('/tasks?limit=10');
+    if (tk) document.getElementById('tasks-body').innerHTML = tk.count
+      ? '<table>' + tk.tasks.map(t =>  '<tr><td>#' + t.id + '</td><td>' + window.esc(t.title) + '</td><td>' + window.esc(t.agent_id) + '</td><td>' + window.esc(t.status) + '</td></tr>').join('') + '</table>'
+      : 'لا مهام مسجلة بعد.';
+    const act = await api('/activity?limit=10');
+    if (act) act.activity.forEach(r => logLine(r.at + ' — ' + r.actor + '/' + r.action + ' ' + (r.detail || '')));
     logLine(new Date().toLocaleTimeString() + ' — status OK · core importable=' + st.core.supervisor_importable);
   } catch (e) {
     document.getElementById('overview-body').textContent = 'الجسر غير متصل: ' + e.message;
@@ -142,13 +181,72 @@ async function refresh() {
 }
 document.getElementById('run-btn').onclick = async () => {
   const msg = document.getElementById('run-msg');
-  msg.textContent = 'التنفيذ الكامل في المرحلة 4 — اليوم التنفيذ يتم من تطبيق Streamlit في مركز القيادة (يحتاج مفتاح OpenRouter المجاني).';
-  logLine(new Date().toLocaleTimeString() + ' — run requested (Phase 4; Streamlit path today)');
+  const out = document.getElementById('run-output');
+  const task = document.getElementById('objective').value.trim();
+  if (!task) { msg.textContent = 'اكتب مهمة أولاً.'; return; }
+  msg.textContent = 'جارٍ التشغيل…'; out.textContent = '';
+  try {
+    const res = await fetch(API_BASE + '/run', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({task, mode: document.getElementById('run-mode').value,
+                            agent: document.getElementById('run-agent').value || undefined})});
+    const data = await res.json();
+    if (!res.ok) { msg.textContent = 'رفض صريح: ' + (data.detail || data.error || res.status); return; }
+    msg.textContent = data.agent_name + ' · ' + data.provider + '/' + data.model + ' · ' + data.elapsed_s + 's';
+    out.textContent = data.output;
+    logLine(new Date().toLocaleTimeString() + ' — run ' + data.mode + ' agent=' + data.agent);
+  } catch (e) { msg.textContent = 'الجسر غير متصل: ' + e.message; }
+};
+async function refreshSchedules() {
+  const el = document.getElementById('schedules-body');
+  const r = await api('/schedules');
+  if (!r) { el.textContent = 'الجسر غير متصل.'; return; }
+  el.innerHTML = r.count ? '<table>' + r.schedules.map(x =>
+    '<tr><td>' + window.esc(x.name) + '</td><td>' + window.esc(x.task) + '</td><td>كل ' + x.interval_min + 'د</td><td>' + x.mode + '</td><td>' +
+    (x.enabled ? '<span class="pill ok">مفعّلة</span>' : '<span class="pill warn">موقوفة</span>') +
+    '</td><td>' + window.esc(x.last_result || 'لم تعمل بعد') + '</td></tr>').join('') + '</table>'
+    : 'لا جدولة بعد — أضف أول مهمة دورية.';
+}
+document.getElementById('sched-add').onclick = async () => {
+  const msg = document.getElementById('sched-msg');
+  const res = await fetch(API_BASE + '/schedules', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name: document.getElementById('sched-name').value,
+      task: document.getElementById('sched-task').value,
+      interval_min: parseInt(document.getElementById('sched-interval').value, 10),
+      mode: document.getElementById('sched-mode').value})});
+  const data = await res.json();
+  msg.textContent = res.ok ? 'أُضيفت الجدولة #' + data.id : 'خطأ: ' + (data.detail || data.error);
+  refreshSchedules();
+};
+document.getElementById('sched-run-due').onclick = async () => {
+  const msg = document.getElementById('sched-msg');
+  const res = await fetch(API_BASE + '/schedules/run-due', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+  const data = await res.json();
+  msg.textContent = res.ok ? 'شُغّل ' + data.ran.length + ' جدولة مستحقة.' : 'خطأ: ' + (data.detail || data.error);
+  refreshSchedules();
 };
 document.getElementById('gate-demo').onclick = async () => {
   const out = document.getElementById('gate-msg');
   if (window.omega) { const r = await window.omega.gate('delete'); out.textContent = 'delete → ' + JSON.stringify(r); }
   else out.textContent = 'delete → RED — موافقة صريحة مطلوبة دائمًا (داخل Electron تُفرض عبر main.js).';
+};
+document.getElementById('memory-search-btn').onclick = async () => {
+  const q = document.getElementById('memory-q').value.trim();
+  const out = document.getElementById('memory-results');
+  if (!q) { out.textContent = 'اكتب كلمة للبحث.'; return; }
+  const r = await api('/memory/search?q=' + encodeURIComponent(q));
+  out.innerHTML = r && r.count
+    ? r.results.map(e =>  '<div class="card"><h2>' + window.esc(e.title) + '</h2><p class="muted">' + window.esc(e.kind) + ' · ' + window.esc(e.created_at) + '</p><p>' + window.esc(e.body.slice(0, 300)) + '</p></div>').join('')
+    : 'لا نتائج.';
+};
+document.getElementById('memory-export-btn').onclick = async () => {
+  const data = await api('/memory/export');
+  if (!data) return;
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'omega-memory-export.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
 };
 refresh();
 setInterval(refresh, 30000);
